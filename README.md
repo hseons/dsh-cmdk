@@ -335,6 +335,15 @@ npm run pack:check  # 看发布会带哪些文件
 | `tests/first-screen.test.cjs` | 首屏折叠、相对时间、使用统计、加载更多 |
 | `tests/apply.test.cjs` | `window.__DSH_CMDK__` 对外的七个方法 |
 | `tests/host.test.mjs` | `/cmdk/*` 路由、会话索引、事件文本提取 |
+| `tests/duplicates.test.cjs` | 同一作用域里重复声明的 helper（后者静默覆盖前者） |
+
+界面改动再跑一遍真浏览器验收：
+
+```bash
+tests/ui/run.sh     # 起临时 dsh web，跑桌面 + 窄屏空态两条流程
+```
+
+流程与断言在 `tests/ui/*.template.json`，报告落在 `ui-check-report/`。
 
 改 `client.js` 时注意：它是 ES5 写法（`var` + `function`），没有构建步骤，直接进页面。
 `STRINGS.zh` 与 `STRINGS.en` 的键必须一一对应。细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。

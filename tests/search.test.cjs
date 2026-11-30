@@ -60,6 +60,25 @@ check.ok('a search produces rows', r1.length > 0, r1.length);
 check.ok('a content hit keeps its seq', r1.some((row) => row.key === 'session:s2:42'), r1.map((r) => r.key).join(','));
 check.ok('every row declares a group', r1.every((row) => typeof row.group === 'string'));
 
+// The hit row's "ask about this" must quote the whole snippet, not one line.
+const spyCtx = fakeCtx();
+let askedPrompt = null;
+spyCtx.uiWorkspace.startSession = (workspaceId, options) => {
+  askedPrompt = (options || workspaceId).prompt;
+};
+const spyRoot = T.buildRoot(spyCtx, 'zh', '登录', catalog, hits, [], {}, [], [], () => {}, {
+  ...base,
+  parsed: T.parseQuery('登录'),
+});
+const spyHit = spyRoot.find((row) => row.key === 'session:s2:42');
+const askAbout = spyHit.actions().find((action) => action.key === 'action:ask-about');
+askAbout.run();
+check.ok(
+  'ask-about quotes the snippet it came from',
+  askedPrompt === '关于这段内容：\n\n> …登录失败…\n\n',
+  askedPrompt,
+);
+
 const r2 = root('?');
 check.ok('help lists keys and version', r2.some((r) => r.key === 'help:keys') && r2.some((r) => r.key === 'help:version'));
 

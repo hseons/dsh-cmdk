@@ -1,0 +1,68 @@
+{
+  "name": "cmdk 面板窄屏与空态",
+  "baseUrl": "{{ORIGIN}}",
+  "waitUntil": "domcontentloaded",
+  "viewport": {
+    "width": 390,
+    "height": 844,
+    "mobile": true
+  },
+  "permissions": [
+    {
+      "name": "notifications",
+      "setting": "denied"
+    }
+  ],
+  "ignoreUrls": [
+    "favicon\\.ico",
+    "/analytics"
+  ],
+  "steps": [
+    {
+      "goto": "{{URL}}"
+    },
+    {
+      "wait": 2500
+    },
+    {
+      "click": "text=SKIP",
+      "optional": true
+    },
+    {
+      "wait": 1200
+    },
+    {
+      "press": "ControlOrMeta+K"
+    },
+    {
+      "waitFor": "input.dsh-cmdk-input"
+    },
+    {
+      "screenshot": "palette-narrow"
+    },
+    {
+      "fill": [
+        "input.dsh-cmdk-input",
+        "{{NONCE}}"
+      ]
+    },
+    {
+      "wait": 1200
+    },
+    {
+      "wait": 2500
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "没有找到"
+      ]
+    },
+    {
+      "screenshot": "palette-narrow-empty"
+    },
+    {
+      "press": "Escape"
+    }
+  ]
+}

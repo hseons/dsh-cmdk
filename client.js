@@ -1294,111 +1294,6 @@ window.__ModuleLoader__.load({
       return t.roleSystem;
     }
 
-    function stepSize(size, delta) {
-      var at = CTX_SIZES.indexOf(size);
-      if (at < 0) at = CTX_SIZES.reduce((best, value, index) => (Math.abs(value - size) < Math.abs(CTX_SIZES[best] - size) ? index : best), 0);
-      var next = at + (delta > 0 ? 1 : -1);
-      return CTX_SIZES[Math.min(Math.max(next, 0), CTX_SIZES.length - 1)];
-    }
-
-    function clockOf(time) {
-      if (!Number.isFinite(time) || !time) return '';
-      try {
-        return new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      } catch {
-        return '';
-      }
-    }
-
-    /**
-     * The message around one hit, rendered as a panel of its own.
-     *
-     * The Host sends the target message plus neighbours; each row keeps its
-     * original line breaks (code and stack traces stay readable) and can fork,
-     * re-ask, copy, or open the session right at that seq.
-     */
-    function openContext(ctx, lang, id, seq, size, needle) {
-      var t = copy(lang);
-      var span = CTX_SIZES.indexOf(size) >= 0 ? size : CTX_SIZES[0];
-      var params =
-        '?sessionId=' + encodeURIComponent(id) +
-        '&seq=' + String(seq) +
-        '&before=' + String(span) +
-        '&after=' + String(span);
-      return getJson(API + '/message' + params).then(
-        (payload) => {
-          var around = Array.isArray(payload.around) ? payload.around : [];
-          var rows = [];
-          rows.push(
-            item('ctx:window', 'action', t.ctxWindow, t.ctxWindowSub.replace('{n}', String(span)), null, null, {
-              badge: String(span),
-              adjust: (delta) =>
-                openContext(ctx, lang, id, seq, stepSize(span, delta), needle).then((panel) => ({ replace: panel.push })),
-            }),
-          );
-          if (!around.length) {
-            rows.push(item('ctx:empty', 'action', t.ctxEmpty, t.previewHint, () => undefined));
-          }
-          around.forEach((line) => {
-            var at = typeof line.seq === 'number' ? line.seq : 0;
-            var text = String(line.text || '');
-            var hit = at === seq;
-            var sub = '#' + at;
-            if (line.clipped) sub += ' · ' + t.ctxClipped;
-            rows.push(
-              item(
-                'ctx:' + at,
-                'action',
-                roleLabel(lang, line.type) + (clockOf(line.time) ? ' · ' + clockOf(line.time) : ''),
-                sub,
-                () => copyText(text).then(() => ({ status: t.copied })),
-                () => {
-                  var actions = [
-                    item('ctx:copy:' + at, 'action', t.copySnippet, '', () =>
-                      copyText(text).then(() => ({ status: t.copied })),
-                    ),
-                    item('ctx:ask:' + at, 'action', t.askAbout, t.askAboutHint, () => {
-                      ctx.uiWorkspace.startSession(undefined, {
-                        prompt: '关于这段内容：\n\n> ' + text.replace(/\n/g, '\n> ') + '\n\n',
-                        whenDraftExists: 'append',
-                      });
-                      return undefined;
-                    }),
-                  ];
-                  if (Number.isFinite(at)) {
-                    actions.push(
-                      item('ctx:fork:' + at, 'action', t.forkHere, t.forkHereHint, () =>
-                        Promise.resolve(ctx.sessions.fork({ sessionId: id, atSeq: at })).then((childId) => {
-                          if (childId) ctx.uiWorkspace.openSession(childId);
-                          return { status: t.done };
-                        }),
-                      ),
-                      item('ctx:open:' + at, 'action', t.ctxJump, '', () => {
-                        ctx.uiWorkspace.openSession(id);
-                        return undefined;
-                      }),
-                    );
-                  }
-                  return actions;
-                },
-                { body: text, dot: hit, force: true },
-              ),
-            );
-          });
-          return { push: { title: t.ctxTitle + ' · #' + seq, items: rows } };
-        },
-      );
-    }
-
-
-    function roleLabel(lang, type) {
-      var t = copy(lang);
-      if (type === 'user/message') return t.roleUser;
-      if (type === 'assistant/message') return t.roleAssistant;
-      if (type === 'tool/result') return t.roleTool;
-      return t.roleSystem;
-    }
-
     function nextCtxSize(size, delta) {
       var at = CTX_SIZES.indexOf(size);
       if (at < 0) at = 0;
@@ -1413,6 +1308,20 @@ window.__ModuleLoader__.load({
       } catch (error) {
         return '';
       }
+    }
+
+    /**
+     * Quote every line, so a multi-line snippet stays one blockquote.
+     * Only prefixing the first line lets the rest of a stack trace escape the
+     * quote and read as if the user had written it.
+     */
+    function quoteBlock(text) {
+      var body = String(text || '').replace(/\s+$/, '');
+      if (!body) return '';
+      return body
+        .split('\n')
+        .map((line) => '> ' + line)
+        .join('\n');
     }
 
     /**
@@ -1470,7 +1379,7 @@ window.__ModuleLoader__.load({
                   ),
                   item('ctx:ask:' + at, 'action', t.askAbout, t.askAboutHint, () => {
                     ctx.uiWorkspace.startSession(undefined, {
-                      prompt: '关于这段内容：\n\n> ' + text + '\n\n',
+                      prompt: '关于这段内容：\n\n' + quoteBlock(text) + '\n\n',
                       whenDraftExists: 'append',
                     });
                     return undefined;
@@ -1599,7 +1508,7 @@ window.__ModuleLoader__.load({
           ),
           item('action:ask-about', 'action', t.askAbout, t.askAboutHint, () => {
             ctx.uiWorkspace.startSession(undefined, {
-              prompt: '关于这段内容：\n\n> ' + snippet + '\n\n',
+              prompt: '关于这段内容：\n\n' + quoteBlock(snippet) + '\n\n',
               whenDraftExists: 'append',
             });
             return undefined;

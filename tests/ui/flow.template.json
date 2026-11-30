@@ -1,0 +1,70 @@
+{
+  "name": "cmdk 面板冒烟",
+  "baseUrl": "{{ORIGIN}}",
+  "waitUntil": "domcontentloaded",
+  "viewport": {
+    "width": 1280,
+    "height": 860
+  },
+  "permissions": [
+    {
+      "name": "notifications",
+      "setting": "denied"
+    }
+  ],
+  "ignoreUrls": [
+    "favicon\\.ico",
+    "/analytics"
+  ],
+  "steps": [
+    {
+      "goto": "{{URL}}"
+    },
+    {
+      "wait": 2500
+    },
+    {
+      "click": "text=SKIP",
+      "optional": true
+    },
+    {
+      "wait": 1200
+    },
+    {
+      "press": "ControlOrMeta+K"
+    },
+    {
+      "waitFor": "input.dsh-cmdk-input"
+    },
+    {
+      "screenshot": "palette-open"
+    },
+    {
+      "fill": [
+        "input.dsh-cmdk-input",
+        "设置"
+      ]
+    },
+    {
+      "wait": 2500
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "设置"
+      ]
+    },
+    {
+      "screenshot": "palette-query"
+    },
+    {
+      "press": "Escape"
+    },
+    {
+      "wait": 300
+    },
+    {
+      "expectVisible": "button[title*=\"K\"]"
+    }
+  ]
+}

@@ -6,11 +6,15 @@ const check = createChecker('CONTEXT');
 
 let around = [];
 const loader = loadClient(
-  ['openContext', 'roleLabel', 'nextCtxSize', 'CTX_SIZES', 'buildRoot'],
+  ['openContext', 'quoteBlock', 'roleLabel', 'nextCtxSize', 'CTX_SIZES', 'buildRoot'],
   { fetch: async () => ({ ok: true, json: async () => ({ ok: true, targetSeq: 42, around }) }) },
 );
 const T = loader.internals;
 const ctx = fakeCtx();
+let asked = null;
+ctx.uiWorkspace.startSession = (workspaceId, options) => {
+  asked = options || workspaceId;
+};
 
 around = [
   { seq: 40, type: 'user/message', time: 1700000000000, text: 'first line\nsecond line', clipped: false },
@@ -39,6 +43,17 @@ around = [
 
   const actions = hit.actions();
   check.ok('four actions per message', actions.length === 4 && actions.map((a) => a.key.split(':')[1]).join(',') === 'fork,ask,copy,open');
+
+  const ask = actions.find((action) => action.key === 'ctx:ask:42');
+  ask.run();
+  check.ok(
+    'the ask prompt quotes every line of the snippet',
+    asked && asked.prompt.indexOf('关于这段内容：\n\n> 答案在这里\n\n') === 0,
+    asked && asked.prompt,
+  );
+  check.ok('multi-line quotes stay inside the blockquote', T.quoteBlock('a\nb\n') === '> a\n> b', T.quoteBlock('a\nb\n'));
+  check.ok('blank lines survive as quote lines', T.quoteBlock('a\n\nb') === '> a\n> \n> b', T.quoteBlock('a\n\nb'));
+  check.ok('empty text yields an empty quote', T.quoteBlock('') === '' && T.quoteBlock(null) === '');
 
   const wider = await rows[0].adjust(1);
   check.ok('stepping the window replaces the panel', wider && wider.replace && wider.replace.items.length >= 1);
