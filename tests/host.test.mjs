@@ -170,9 +170,70 @@ try {
   check.ok('root defaults without a param', dflt.status === 200 && !!dflt.body.root, dflt.body);
   check.ok('default root is absolute', path.isAbsolute(dflt.body.root), dflt.body.root);
 
+  // --- /cmdk/file: preview under two path fences -------------------------
+  const realRoot = fs.realpathSync(root);
+  fs.writeFileSync(path.join(realRoot, 'preview.txt'), 'one\ntwo\nthree\n');
+  fs.writeFileSync(path.join(realRoot, 'crlf.txt'), 'a\r\nb\r\n');
+  fs.writeFileSync(path.join(realRoot, 'empty.txt'), '');
+  fs.writeFileSync(path.join(realRoot, 'bin.dat'), Buffer.from([0x41, 0x00, 0x42]));
+  fs.writeFileSync(path.join(realRoot, 'latin.dat'), Buffer.from([0xff, 0xfe, 0x41]));
+  fs.writeFileSync(path.join(realRoot, 'big.log'), 'y'.repeat(300 * 1024));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdk-outside-'));
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside');
+  try {
+    fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(realRoot, 'escape.txt'));
+  } catch {
+    /* symlinks may be refused in some sandboxes; the case below then skips */
+  }
+
+  const preview = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=preview.txt');
+  check.ok('file preview ok', preview.status === 200 && preview.body.ok === true, preview.body);
+  check.ok('file preview keeps every line', JSON.stringify(preview.body.lines) === JSON.stringify(['one', 'two', 'three']), preview.body.lines);
+  check.ok('file preview reports total lines', preview.body.total === 3 && preview.body.truncated === false, preview.body);
+  check.ok('file preview carries size and mtime', preview.body.size === 14 && preview.body.mtime > 0, preview.body);
+
+  const crlf = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=crlf.txt');
+  check.ok('CRLF is stripped', JSON.stringify(crlf.body.lines) === JSON.stringify(['a', 'b']), crlf.body.lines);
+
+  const short = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=preview.txt&lines=2');
+  check.ok('lines caps the body', short.body.lines.length === 2 && short.body.truncated === true, short.body);
+
+  const clamped = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=preview.txt&lines=9999');
+  check.ok('lines clamps to 200', clamped.body.limit === 200, clamped.body.limit);
+
+  const emptyFile = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=empty.txt');
+  check.ok('empty file is not an error', emptyFile.status === 200 && emptyFile.body.total === 0, emptyFile.body);
+
+  const big = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=big.log');
+  check.ok('oversized file is flagged, not truncated', big.status === 200 && big.body.tooLarge === true && big.body.lines.length === 0, big.body);
+
+  const nul = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=bin.dat');
+  check.ok('NUL bytes mean binary', nul.body.binary === true && nul.body.lines.length === 0, nul.body);
+
+  const latin = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=latin.dat');
+  check.ok('invalid UTF-8 means binary', latin.body.binary === true, latin.body);
+
+  const traversal = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=' + encodeURIComponent('../../etc/passwd'));
+  check.ok('.. is rejected', traversal.status === 400, traversal);
+  const absolute = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=' + encodeURIComponent('/etc/passwd'));
+  check.ok('absolute rel is rejected', absolute.status === 400, absolute);
+  const dirRel = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=src');
+  check.ok('a directory is not a file', dirRel.status === 400, dirRel);
+  const missing = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=nope.txt');
+  check.ok('missing file is 404', missing.status === 404, missing);
+  const noRel = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot));
+  check.ok('rel is required', noRel.status === 400, noRel);
+  const badRoot = await call('/cmdk/file', 'root=relative&rel=preview.txt');
+  check.ok('relative root is rejected', badRoot.status === 400, badRoot);
+  if (fs.existsSync(path.join(realRoot, 'escape.txt'))) {
+    const escaped = await call('/cmdk/file', 'root=' + encodeURIComponent(realRoot) + '&rel=escape.txt');
+    check.ok('a symlink out of the root is rejected', escaped.status === 400, escaped);
+  }
+
   const getOnly = await call('/cmdk/open-profile', '', 'GET');
   check.ok('open-profile stays POST only', getOnly.status === 405, getOnly);
   fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(outside, { recursive: true, force: true });
 
   check.finish();
 } catch (error) {

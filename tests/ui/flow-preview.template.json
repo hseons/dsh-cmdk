@@ -1,0 +1,112 @@
+{
+  "name": "cmdk 文件预览（README）",
+  "baseUrl": "{{ORIGIN}}",
+  "waitUntil": "domcontentloaded",
+  "viewport": {
+    "width": 1280,
+    "height": 860
+  },
+  "permissions": [
+    {
+      "name": "notifications",
+      "setting": "denied"
+    }
+  ],
+  "ignoreUrls": [
+    "favicon\\.ico",
+    "/analytics"
+  ],
+  "steps": [
+    {
+      "goto": "{{URL}}"
+    },
+    {
+      "wait": 2500
+    },
+    {
+      "click": "text=SKIP",
+      "optional": true
+    },
+    {
+      "wait": 1200
+    },
+    {
+      "press": "ControlOrMeta+K"
+    },
+    {
+      "waitFor": "input.dsh-cmdk-input"
+    },
+    {
+      "fill": [
+        "input.dsh-cmdk-input",
+        ">dsh-cmdk"
+      ]
+    },
+    {
+      "wait": 2500
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "dsh-cmdk"
+      ]
+    },
+    {
+      "press": "ArrowRight"
+    },
+    {
+      "wait": 600
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "查看 README"
+      ]
+    },
+    {
+      "screenshot": "preview-actions"
+    },
+    {
+      "press": "Enter"
+    },
+    {
+      "wait": 3000
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "README.md"
+      ]
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "│"
+      ]
+    },
+    {
+      "screenshot": "preview-body"
+    },
+    {
+      "press": "Escape"
+    },
+    {
+      "wait": 400
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "查看 README"
+      ]
+    },
+    {
+      "press": "Escape"
+    },
+    {
+      "wait": 300
+    },
+    {
+      "expectVisible": "button[title*=\"K\"]"
+    }
+  ]
+}

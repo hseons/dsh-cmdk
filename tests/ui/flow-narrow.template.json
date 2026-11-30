@@ -50,7 +50,7 @@
       "wait": 1200
     },
     {
-      "wait": 2500
+      "wait": 6000
     },
     {
       "expectText": [

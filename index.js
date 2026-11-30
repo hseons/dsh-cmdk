@@ -9,6 +9,7 @@
  *   GET  /cmdk/sessions?q=    → full session catalogue + message-content hits
  *   GET  /cmdk/message        → the turns around one message (seq) of a session
  *   GET  /cmdk/files?root=    → workspace file index for the `/` prefix
+ *   GET  /cmdk/file           → first N lines of one file (fenced to the root)
  *   POST /cmdk/open-profile   → reveal the profile directory in Finder/Explorer
  *   GET  /cmdk/plugins        → installed bundles (name, version, enabled, dir)
  *   POST /cmdk/plugin         → enable/disable one bundle via pluginManager
@@ -400,6 +401,88 @@ const FILE_MAX_SCAN = 15000;
 const FILE_MAX_MS = 400;
 const FILE_MAX_PER_DIR = 2000;
 const FILE_MAX_QUERY = 200;
+/** Preview is the only route that hands back file bytes; keep both caps small. */
+const FILE_READ_MAX = 256 * 1024;
+const FILE_LINES_DEFAULT = 40;
+const FILE_LINES_MAX = 200;
+
+/** An error the route turns into a status code instead of a 500. */
+function fileError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+/**
+ * Resolve `rel` under `root`, or throw. Two fences, because the lexical one
+ * alone lets a symlink point outside the root:
+ *   1. `..`, absolute paths and null bytes are rejected before touching disk;
+ *   2. `realpath` must still sit inside the root after symlinks are followed.
+ */
+function resolveInRoot(root, rel) {
+  const clean = String(rel || '').trim();
+  if (!clean) throw fileError(400, 'rel is required');
+  if (clean.indexOf('\u0000') >= 0) throw fileError(400, 'rel contains a null byte');
+  if (path.isAbsolute(clean)) throw fileError(400, 'rel must be relative');
+  if (clean.split(/[\\/]+/).some((part) => part === '..')) throw fileError(400, 'rel must not contain ..');
+  const full = path.resolve(root, clean);
+  if (full !== root && full.indexOf(root + path.sep) !== 0) throw fileError(400, 'rel escapes the root');
+  let real;
+  try {
+    real = fs.realpathSync(full);
+  } catch {
+    throw fileError(404, 'file not found');
+  }
+  if (real !== root && real.indexOf(root + path.sep) !== 0) throw fileError(400, 'rel escapes the root');
+  let stat;
+  try {
+    stat = fs.statSync(real);
+  } catch {
+    throw fileError(404, 'file not found');
+  }
+  if (!stat.isFile()) throw fileError(400, 'not a file');
+  return { real, stat };
+}
+
+/**
+ * Read the first `limit` lines of one file. Oversized and binary files come
+ * back with metadata only — a truncated page is never presented as the file.
+ */
+function readPreview(root, rel, limit) {
+  const { real, stat } = resolveInRoot(root, rel);
+  const base = {
+    rel: path.relative(root, real).split(path.sep).join('/'),
+    size: stat.size,
+    mtime: Math.round(stat.mtimeMs),
+  };
+  const empty = { lines: [], total: 0, truncated: false, binary: false, tooLarge: false };
+  if (stat.size > FILE_READ_MAX) return Object.assign(base, empty, { tooLarge: true });
+  let buffer;
+  try {
+    buffer = fs.readFileSync(real);
+  } catch {
+    throw fileError(404, 'file not found');
+  }
+  if (buffer.indexOf(0) >= 0) return Object.assign(base, empty, { binary: true });
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    return Object.assign(base, empty, { binary: true });
+  }
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  if (!text) return Object.assign(base, empty);
+  const all = text.split('\n').map((line) => (line.charAt(line.length - 1) === '\r' ? line.slice(0, -1) : line));
+  // A trailing newline would otherwise read as one extra empty line.
+  if (all.length > 1 && all[all.length - 1] === '') all.pop();
+  return Object.assign(base, {
+    lines: all.slice(0, limit),
+    total: all.length,
+    truncated: all.length > limit,
+    binary: false,
+    tooLarge: false,
+  });
+}
 
 /** An absolute, existing, fully resolved directory — or '' for "not usable". */
 function normalizeRoot(value) {
@@ -773,6 +856,51 @@ export function apply(ctx, config) {
           });
         } catch (error) {
           sendJson(res, 500, { ok: false, error: String((error && error.message) || error) });
+        }
+      },
+    }),
+  );
+
+  // One file, previewed in the palette. `/files` answers "which file", this
+  // answers "what is in it" under two path fences and two size caps.
+  disposers.push(
+    server.register({
+      kind: 'exact',
+      path: ROUTE + '/file',
+      handler: async (req, res) => {
+        if (refused(ctx, req, res)) return;
+        let url;
+        try {
+          url = new URL(req.url || ROUTE, 'http://localhost');
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'bad url' });
+          return;
+        }
+        const rawRoot = (url.searchParams.get('root') || '').trim();
+        const rel = (url.searchParams.get('rel') || '').trim();
+        const askedLines = Number(url.searchParams.get('lines'));
+        const limit = Number.isFinite(askedLines) && askedLines > 0
+          ? Math.min(Math.trunc(askedLines), FILE_LINES_MAX)
+          : FILE_LINES_DEFAULT;
+
+        let root = normalizeRoot(rawRoot);
+        if (!root && rawRoot) {
+          sendJson(res, 400, { ok: false, error: 'root must be an existing absolute directory' });
+          return;
+        }
+        if (!root) {
+          try {
+            root = await defaultFileRoot(ctx);
+          } catch {
+            root = os.homedir();
+          }
+        }
+        try {
+          const data = readPreview(root, rel, limit);
+          sendJson(res, 200, Object.assign({ ok: true, root, limit }, data));
+        } catch (error) {
+          const status = error && error.status === 404 ? 404 : error && error.status ? error.status : 400;
+          sendJson(res, status, { ok: false, error: String((error && error.message) || error) });
         }
       },
     }),

@@ -23,9 +23,10 @@
 | 输入中文首字母 | `cj` → 「插件…」，`cjgc` → 「插件广场」 |
 | 输入消息内容 | 全文检索命中后带片段补进来，并标出是**第几条消息**；`→` 可看这条消息的上下文 |
 | 输入工作区名 | 直接切换工作区 |
-| `/` 开头 | 搜文件：最近文件、根目录浏览、递归路径匹配；`↵` 把 `@相对路径` 插进草稿 |
+| `/` 开头 | 搜文件：最近文件、根目录浏览、递归路径匹配；`↵` 把 `@相对路径` 插进草稿，`→` 预览内容 |
 | `深色` / `浅色` / `跟随系统` | 换主题 |
 | `中文` / `English` | 换界面语言 |
+| `Space` | 输入框为空时预览当前行：文件看内容、插件看 README |
 
 **首屏是怎么排的**
 
@@ -241,6 +242,25 @@ window.__DSH_CMDK__?.unregister('my-plugin.open-docs');
 命中行末尾还会显示 `加载更多结果`：Host 的全文索引返回游标时出现，回车接着取下一页，
 不出现就说明已经到底了。
 
+## 预览
+
+文件行按 `→` 选「预览内容」，或在输入框为空时直接按 `Space`，面板原地换成文件内容：
+
+| 看到什么 | 说明 |
+| --- | --- |
+| 头部 | 相对路径 + 大小 + 总行数 |
+| 正文 | 带行号，保留原始换行；默认前 40 行，超出时注明「已显示前 40 行（共 N 行）」 |
+| `↵` | 复制正文（行号不算在内） |
+| 行尾 `→` | 插入 `@相对路径`、复制绝对路径、在访达中显示 |
+| `esc` | 退回上一层，和消息上下文用同一个返回栈 |
+
+插件行按 `→` 选「查看 README」，读的是插件目录下的 `README.md`（大小写不敏感），
+没有时直接说「这个插件没有 README」，不会静默什么都不发生。
+
+Host 侧只有一处读文件：`GET /cmdk/file?root=&rel=&lines=`。路径必须落在根目录里
+（`..`、绝对路径、软链逃逸都拒绝），超过 256 KB 不读正文、只报大小；NUL 或非法
+UTF-8 判为二进制，同样只报类型。预览行数在设置里改（10–200，默认 40）。
+
 ## 配置与记忆
 
 全部存在 `localStorage`，不上传：
@@ -259,6 +279,7 @@ window.__DSH_CMDK__?.unregister('my-plugin.open-docs');
 | `fullText` | boolean | true | 关掉就只搜标题，不再发正文查询 |
 | `snippets` | boolean | true | 命中行是否显示上下文片段 |
 | `resultLimit` | 8–60 | 24 | 一次取回多少条会话目录 |
+| `previewLines` | 10–200 | 40 | 文件预览一次读多少行 |
 | `calc` | boolean | true | `=` 计算器 |
 | `frecency` | boolean | true | 空查询时按使用频率排序 |
 | `pluginCommands` | boolean | true | 是否把其它插件的命令注入面板 |
@@ -335,12 +356,13 @@ npm run pack:check  # 看发布会带哪些文件
 | `tests/first-screen.test.cjs` | 首屏折叠、相对时间、使用统计、加载更多 |
 | `tests/apply.test.cjs` | `window.__DSH_CMDK__` 对外的七个方法 |
 | `tests/host.test.mjs` | `/cmdk/*` 路由、会话索引、事件文本提取 |
+| `tests/preview.test.cjs` | `/cmdk/file` 请求、行号排版、二进制/超大/空文件、README 回退 |
 | `tests/duplicates.test.cjs` | 同一作用域里重复声明的 helper（后者静默覆盖前者） |
 
 界面改动再跑一遍真浏览器验收：
 
 ```bash
-tests/ui/run.sh     # 起临时 dsh web，跑桌面 + 窄屏空态两条流程
+tests/ui/run.sh     # 起临时 dsh web，跑桌面查询、窄屏空态、预览（桌面 + 窄屏）四条流程
 ```
 
 流程与断言在 `tests/ui/*.template.json`，报告落在 `ui-check-report/`。

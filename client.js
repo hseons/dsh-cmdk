@@ -146,6 +146,17 @@ window.__ModuleLoader__.load({
         fileRevealSub: '打开所在文件夹并选中这个文件',
         fileOpenDir: '打开所在文件夹',
         fileUseAsRoot: '以此为根目录',
+        filePreview: '预览内容',
+        filePreviewLines: '共 {n} 行',
+        filePreviewTruncated: '已显示前 {n} 行（共 {total} 行）',
+        filePreviewEmpty: '（空文件）',
+        filePreviewBinary: '二进制文件',
+        filePreviewBinarySub: '只显示大小，不读内容',
+        filePreviewTooLarge: '文件太大',
+        filePreviewTooLargeSub: '超过 256 KB，只显示大小',
+        pluginReadme: '查看 README',
+        pluginReadmeSub: '在面板里读这份文档',
+        pluginNoReadme: '这个插件没有 README',
         fileEmpty: '没有匹配的文件',
         fileEmptySub: '试试更短的关键字，或切换根目录',
         fileTruncated: '结果已截断',
@@ -200,6 +211,10 @@ window.__ModuleLoader__.load({
         setSnippetsSub: '命中行里带一段上下文',
         setLimit: '结果条数',
         setLimitSub: '一次最多列出多少条',
+        setPreviewLines: '预览行数',
+        setPreviewLinesSub: '打开文件预览时最多读多少行',
+        hintPreview: '预览',
+        viewGroup: '内容',
         setFrecency: '最近使用优先',
         setFrecencySub: '按使用频率与时间排序',
         setCalc: '计算器',
@@ -380,6 +395,17 @@ window.__ModuleLoader__.load({
         fileRevealSub: 'Open the folder and select this file',
         fileOpenDir: 'Open containing folder',
         fileUseAsRoot: 'Use as root folder',
+        filePreview: 'Preview',
+        filePreviewLines: '{n} lines',
+        filePreviewTruncated: 'showing the first {n} of {total} lines',
+        filePreviewEmpty: '(empty file)',
+        filePreviewBinary: 'Binary file',
+        filePreviewBinarySub: 'size only, contents are not read',
+        filePreviewTooLarge: 'File too large',
+        filePreviewTooLargeSub: 'over 256 KB, size only',
+        pluginReadme: 'View README',
+        pluginReadmeSub: 'read the document in the palette',
+        pluginNoReadme: 'this plugin ships no README',
         fileEmpty: 'No matching files',
         fileEmptySub: 'Try a shorter keyword, or change the root folder',
         fileTruncated: 'Results truncated',
@@ -433,6 +459,10 @@ window.__ModuleLoader__.load({
         setSnippetsSub: 'quote a little context in the row',
         setLimit: 'Result limit',
         setLimitSub: 'how many rows to list at once',
+        setPreviewLines: 'Preview lines',
+        setPreviewLinesSub: 'how many lines a file preview reads',
+        hintPreview: 'preview',
+        viewGroup: 'Content',
         setFrecency: 'Recent first',
         setFrecencySub: 'rank by frequency and recency',
         setCalc: 'Calculator',
@@ -542,6 +572,7 @@ window.__ModuleLoader__.load({
       fullText: true,
       snippets: true,
       resultLimit: 24,
+      previewLines: 40,
       calc: true,
       frecency: true,
       pluginCommands: true,
@@ -581,6 +612,7 @@ window.__ModuleLoader__.load({
         if (parsed && typeof parsed === 'object') {
           out.contentDepth = clampInt(parsed.contentDepth, out.contentDepth, 4, 200);
           out.resultLimit = clampInt(parsed.resultLimit, out.resultLimit, 8, 60);
+          out.previewLines = clampInt(parsed.previewLines, out.previewLines, 10, 200);
           for (var index = 0; index < CONFIG_FLAGS.length; index += 1) {
             var key = CONFIG_FLAGS[index];
             if (typeof parsed[key] === 'boolean') out[key] = parsed[key];
@@ -601,6 +633,7 @@ window.__ModuleLoader__.load({
       if (patch && typeof patch === 'object') {
         if ('contentDepth' in patch) next.contentDepth = clampInt(patch.contentDepth, next.contentDepth, 4, 200);
         if ('resultLimit' in patch) next.resultLimit = clampInt(patch.resultLimit, next.resultLimit, 8, 60);
+        if ('previewLines' in patch) next.previewLines = clampInt(patch.previewLines, next.previewLines, 10, 200);
         for (var index = 0; index < CONFIG_FLAGS.length; index += 1) {
           var key = CONFIG_FLAGS[index];
           if (typeof patch[key] === 'boolean') next[key] = patch[key];
@@ -1401,6 +1434,126 @@ window.__ModuleLoader__.load({
       });
     }
 
+    /**
+     * Line numbers make a wrapped stack trace readable, and let the header say
+     * "showing the first 40 of 900" without measuring anything twice.
+     */
+    function numberedBody(lines, total) {
+      var width = String(Math.max(total || 0, lines.length)).length;
+      return lines
+        .map(function (line, index) {
+          var n = String(index + 1);
+          while (n.length < width) n = ' ' + n;
+          return n + ' │ ' + line;
+        })
+        .join('\n');
+    }
+
+    /** `/cmdk/file` URL for one root + path. Exported for the URL-shape test. */
+    function filePreviewUrl(root, rel, lines) {
+      return API + '/file?root=' + encodeURIComponent(root) + '&rel=' + encodeURIComponent(rel) + '&lines=' + String(lines);
+    }
+
+    /**
+     * One panel for "read this thing": the same row renderer and Esc stack the
+     * message panel uses, with a numbered body. Oversized and binary files say
+     * so instead of showing half a file.
+     */
+    function filePanel(ctx, lang, options) {
+      var t = copy(lang);
+      var payload = options.payload || {};
+      var rel = payload.rel || options.rel;
+      var root = options.root;
+      var full = options.entry && options.entry.path ? options.entry.path : root + '/' + rel;
+      var meta = [formatSize(payload.size)];
+      if (payload.tooLarge) meta.push(t.filePreviewTooLarge);
+      else if (payload.binary) meta.push(t.filePreviewBinary);
+      else meta.push(t.filePreviewLines.replace('{n}', String(payload.total)));
+      var rows = [item('view:head', 'view', rel, meta.join(' · '), null, null, { badge: '@' })];
+
+      if (payload.tooLarge) {
+        rows.push(item('view:toolarge', 'view', t.filePreviewTooLarge, t.filePreviewTooLargeSub, null, null));
+      } else if (payload.binary) {
+        rows.push(item('view:binary', 'view', t.filePreviewBinary, t.filePreviewBinarySub, null, null));
+      } else if (!payload.lines || !payload.lines.length) {
+        rows.push(item('view:empty', 'view', t.filePreviewEmpty, '', function () { return undefined; }, null));
+      } else {
+        var body = payload.lines.join('\n');
+        rows.push(
+          item(
+            'view:body',
+            'view',
+            '',
+            payload.truncated
+              ? t.filePreviewTruncated.replace('{n}', String(payload.lines.length)).replace('{total}', String(payload.total))
+              : '',
+            function () {
+              return copyText(body).then(function () {
+                return { status: t.copied };
+              });
+            },
+            null,
+            { body: numberedBody(payload.lines, payload.total), tall: true, mono: true },
+          ),
+        );
+      }
+
+      if (options.entry && options.workspaces) {
+        rows.push(
+          item('view:insert', 'view', t.fileInsert, '@' + rel, function () {
+            return insertFileRef(ctx, lang, options.entry, options.workspaces, root);
+          }, null),
+        );
+      }
+      rows.push(
+        item('view:copy', 'view', t.fileCopyPath, shortPath(full), function () {
+          return copyText(full).then(function () {
+            return { status: t.copied };
+          });
+        }, null),
+      );
+      rows.push(
+        item('view:reveal', 'view', t.fileReveal, t.fileRevealSub, function () {
+          return revealPath(full, { reveal: true });
+        }, null),
+      );
+      return { push: { title: t.filePreview, items: rows } };
+    }
+
+    function openFilePreview(ctx, lang, entry, root, workspaces) {
+      var rel = entry.rel || entry.name;
+      var base = root || readFileRoot();
+      return getJson(filePreviewUrl(base, rel, readConfig().previewLines)).then(function (payload) {
+        return filePanel(ctx, lang, { payload: payload, root: base, rel: rel, entry: entry, workspaces: workspaces });
+      });
+    }
+
+    /** README is a convention: try the spellings, then say it is missing. */
+    function openPluginReadme(ctx, lang, plugin) {
+      var t = copy(lang);
+      var dir = String((plugin && plugin.dir) || '');
+      var names = ['README.md', 'readme.md', 'Readme.md'];
+      function attempt(index) {
+        if (index >= names.length) return Promise.reject(new Error(t.pluginNoReadme));
+        var name = names[index];
+        return getJson(filePreviewUrl(dir, name, readConfig().previewLines)).then(
+          function (payload) {
+            return filePanel(ctx, lang, {
+              payload: payload,
+              root: dir,
+              rel: name,
+              entry: { rel: name, path: dir + '/' + name, name: name, kind: 'file', size: payload.size, mtime: payload.mtime },
+            });
+          },
+          function () {
+            return attempt(index + 1);
+          },
+        );
+      }
+      if (!dir) return Promise.reject(new Error(t.pluginNoReadme));
+      return attempt(0);
+    }
+
     // The host exposes no scroll or anchor API for a session view, so getting to
     // a matched message is best effort: open the session, then look for the
     // snippet inside the conversation scroller and blink it. When that fails the
@@ -1710,6 +1863,9 @@ window.__ModuleLoader__.load({
       measure('setSearch', 'limit', t.setLimit, t.setLimitSub, config.resultLimit, function (next) {
         save({ resultLimit: next });
       }, 2, 8, 60);
+      measure('setSearch', 'preview', t.setPreviewLines, t.setPreviewLinesSub, config.previewLines, function (next) {
+        save({ previewLines: next });
+      }, 10, 10, 200);
 
       flag('frecency', 'setBehavior', 'frecency', t.setFrecency, t.setFrecencySub);
       flag('calc', 'setBehavior', 'calc', t.setCalc, t.setCalcSub);
@@ -1957,6 +2113,7 @@ window.__ModuleLoader__.load({
         });
       };
       var actions = () => [
+        item(key + ':readme', 'action', t.pluginReadme, t.pluginReadmeSub, () => openPluginReadme(ctx, lang, plugin), null),
         item(key + ':toggle', 'action', plugin.enabled ? t.disablePlugin : t.enablePlugin, plugin.name, toggle, null),
         item(key + ':dir', 'action', t.pluginDir, plugin.name, () => revealPath(plugin.dir), null),
       ];
@@ -2226,6 +2383,7 @@ window.__ModuleLoader__.load({
 
     function groupLabel(group, lang) {
       var t = copy(lang);
+      if (group === 'view') return t.viewGroup;
       if (group === 'file') return t.fileGroup;
       if (group === 'session') return t.session;
       if (group === 'workspace') return t.workspace;
@@ -2347,6 +2505,7 @@ window.__ModuleLoader__.load({
       } else {
         run = () => insertFileRef(ctx, lang, entry, workspaces, root);
         actions = () => [
+          item(key + ':preview', 'file', t.filePreview, rel, () => openFilePreview(ctx, lang, entry, root, workspaces), null),
           item(key + ':insert', 'file', t.fileInsert, '@' + rel, run, null),
           item(key + ':copy', 'file', t.fileCopyPath, shortPath(entry.path), () => copyText(entry.path).then(() => ({ status: t.copied })), null),
           item(key + ':copyrel', 'file', t.fileCopyRel, rel, () => copyText(rel).then(() => ({ status: t.copied })), null),
@@ -2355,11 +2514,9 @@ window.__ModuleLoader__.load({
         ];
       }
 
-      return item(key, 'file', isDir ? entry.name + '/' : entry.name, subParts.join(' · '), run, actions, {
-        dir: isDir,
-        filePath: entry.path,
-        badge: isDir ? undefined : '@',
-      });
+      var extra = { dir: isDir, filePath: entry.path, badge: isDir ? undefined : '@' };
+      if (!isDir) extra.preview = () => openFilePreview(ctx, lang, entry, root, workspaces);
+      return item(key, 'file', isDir ? entry.name + '/' : entry.name, subParts.join(' · '), run, actions, extra);
     }
 
     /** `/cmdk/files` URL for one root + needle. Exported for the URL-shape test. */
@@ -2780,6 +2937,7 @@ window.__ModuleLoader__.load({
       if (!entry) return GROUP_TINTS.action;
       var key = String(entry.key || '');
       if (key.indexOf('ctx:') === 0) return GROUP_TINTS.session;
+      if (key.indexOf('view:') === 0) return GROUP_TINTS.file;
       if (key.indexOf('theme:') === 0 || key.indexOf('lang:') === 0) return GROUP_TINTS.theme;
       if (key.indexOf('session:') === 0) return GROUP_TINTS.session;
       if (key.indexOf('workspace:') === 0) return GROUP_TINTS.workspace;
@@ -2838,6 +2996,7 @@ window.__ModuleLoader__.load({
       if (!entry) return 'action';
       var key = String(entry.key || '');
       if (key.indexOf('ctx:') === 0) return 'session';
+      if (key.indexOf('view:') === 0) return 'file';
       if (key === 'session:more') return 'search';
       if (/:toggle$/.test(key)) return 'power';
       if (/:dir$/.test(key)) return 'folder';
@@ -3626,6 +3785,33 @@ window.__ModuleLoader__.load({
         settle(result);
       }
 
+      /** Space opens the same panel the row's preview action does. */
+      function runPreview(entry) {
+        if (!entry || !entry.preview || busy) return;
+        var result;
+        try {
+          result = entry.preview();
+        } catch (error) {
+          setStatus(t.failed + t.failedSep + String((error && error.message) || error));
+          return;
+        }
+        if (result && typeof result.then === 'function') {
+          setBusy(true);
+          result.then(
+            (value) => {
+              setBusy(false);
+              settle(value);
+            },
+            (error) => {
+              setBusy(false);
+              setStatus(t.failed + t.failedSep + String((error && error.message) || error));
+            },
+          );
+          return;
+        }
+        settle(result);
+      }
+
       function openActions(entry) {
         if (!entry || !entry.actions) return false;
         setStack((prev) => prev.concat([{ title: entry.title, group: entry.group, items: entry.actions() }]));
@@ -3732,6 +3918,14 @@ window.__ModuleLoader__.load({
             event.preventDefault();
             submitInput();
           }
+          return;
+        }
+        // Space previews the active row, but a space inside a typed query is
+        // still a character — only the empty-input state takes the key.
+        if (event.key === ' ' && !query && items[active] && typeof items[active].preview === 'function') {
+          event.preventDefault();
+          event.stopPropagation();
+          runPreview(items[active]);
           return;
         }
         if (event.key === 'ArrowDown') {
@@ -4175,6 +4369,13 @@ window.__ModuleLoader__.load({
             ['⇧', '×10'],
             ['esc', t.hintClose],
           ];
+        } else if (!query && current && items[active] && typeof items[active].preview === 'function') {
+          hints = [
+            ['space', t.hintPreview],
+            ['↵', t.hintOpen],
+            ['→', t.hintActions],
+            ['esc', t.hintClose],
+          ];
         } else if (current && items[active] && typeof items[active].toggle === 'function') {
           hints = [
             ['↵', t.toggleHint],
@@ -4446,14 +4647,15 @@ window.__ModuleLoader__.load({
                 {
                   style: {
                     marginTop: 3,
-                    fontSize: 12.5,
-                    lineHeight: 1.55,
+                    fontSize: entry.mono ? 11.5 : 12.5,
+                    fontFamily: entry.mono ? MONO : undefined,
+                    lineHeight: entry.mono ? 1.5 : 1.55,
                     color: C.text,
                     opacity: 0.92,
                     whiteSpace: 'pre-wrap',
                     wordBreak: 'break-word',
-                    maxHeight: 148,
-                    overflow: 'hidden',
+                    maxHeight: entry.tall ? 360 : 148,
+                    overflow: entry.tall ? 'auto' : 'hidden',
                   },
                 },
                 h(Highlight, { text: entry.body, query: query }),

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 真浏览器验收：起一个临时 dsh web（web profile 里 dsh-cmdk 是指向本仓库的软链），
-# 用带 token 的地址跑两条 ui-check 流程（桌面 + 窄屏空态），跑完关掉服务。
+# 用带 token 的地址跑四条 ui-check 流程（桌面查询、窄屏空态、文件预览桌面/窄屏），跑完关掉服务。
 #
 #   tests/ui/run.sh [输出目录]
 #
@@ -35,7 +35,7 @@ fi
 
 mkdir -p "$OUT"
 render() {
-  python3 - "$1" "$2" "$URL" <<'PY'
+  CMDK_REPO="$ROOT" python3 - "$1" "$2" "$URL" <<'PY'
 import json, secrets, sys
 template, target, url = sys.argv[1:4]
 from urllib.parse import urlparse
@@ -45,13 +45,15 @@ origin = "{0.scheme}://{0.netloc}".format(urlparse(url))
 nonce = "zz" + secrets.token_hex(8)
 flow = json.load(open(template, encoding="utf-8"))
 text = json.dumps(flow, ensure_ascii=False, indent=2)
-text = text.replace("{{URL}}", url).replace("{{ORIGIN}}", origin).replace("{{NONCE}}", nonce)
+import os
+repo = os.environ["CMDK_REPO"]
+text = text.replace("{{URL}}", url).replace("{{ORIGIN}}", origin).replace("{{NONCE}}", nonce).replace("{{REPO}}", repo)
 json.dump(json.loads(text), open(target, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 PY
 }
 
 status=0
-for flow in flow flow-narrow; do
+for flow in flow flow-narrow flow-preview flow-preview-narrow; do
   cfg="$OUT/$flow.json"
   render "$ROOT/tests/ui/$flow.template.json" "$cfg"
   echo "== $flow =="
