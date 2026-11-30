@@ -70,7 +70,7 @@
 - `tests/duplicates.test.cjs` 6 条断言（含合成源码自检）；`context` +4、`search` +1；
 - 全量 `npm test` → **11 个文件 261 条断言全 PASS**；
 - `tests/ui/run.sh` 真浏览器两条流程（桌面搜索 / 390px 空态）**PASS**，报告留在 `ui-check-report/`；
-- `npm pack --dry-run` 清单与 0.12.0 一致（未新增发布文件）。
+- `npm pack --dry-run` 共 20 个文件：比 0.12.0 的 19 个多一份 `docs/next-plan.md`（`docs/` 本来就在发布范围）。
 
 ### 3.2 `0.13.0` — 预览层（P1 #8，约 2 天）
 
