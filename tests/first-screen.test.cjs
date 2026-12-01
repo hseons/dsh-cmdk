@@ -1,6 +1,6 @@
 'use strict';
 
-const { loadClient, createChecker, fakeCtx } = require('./helpers/client.cjs');
+const { loadClient, createChecker, fakeCtx, memoryStorage } = require('./helpers/client.cjs');
 
 const check = createChecker('FIRST SCREEN');
 const { internals: T } = loadClient([
@@ -21,6 +21,10 @@ const catalog = [
 ];
 const workspaces = [{ workspaceId: 'w1', path: '/Users/mumu/code/api' }];
 
+// Different weights on purpose: three bumps inside the same millisecond score
+// identically, and ordering then depends on a tie-break rather than on use.
+T.bumpRecent('session:s1');
+T.bumpRecent('session:s1');
 T.bumpRecent('session:s1');
 T.bumpRecent('theme:dark');
 T.bumpRecent('cmd:settings');
@@ -74,7 +78,21 @@ const usage = T.buildUsage('zh');
 check.ok('usage lists what was used', usage.length === 3, usage.map((r) => r.key));
 check.ok('usage is weighted, not alphabetical', usage[0].key === 'usage:session:s1', usage[0].key);
 check.ok('usage rows are read-only', usage.every((r) => typeof r.run !== 'function'));
-check.ok('usage shows counts', usage.every((r) => r.badge));
+check.ok('usage shows counts', usage[0].badge === '3', usage[0].badge);
+
+// Ties must not fall back to Object.keys order: two rows bumped in the same
+// millisecond used to swap places between runs.
+const tie = memoryStorage({
+  'dsh-cmdk/recent': JSON.stringify({
+    'cmd:settings': { count: 2, at: now },
+    'theme:dark': { count: 2, at: now },
+  }),
+});
+const tieClient = loadClient(['buildUsage'], { storage: tie });
+const tieKeys = tieClient.internals.buildUsage('zh').map((row) => row.key);
+const tieAgain = loadClient(['buildUsage'], { storage: tie }).internals.buildUsage('zh').map((row) => row.key);
+check.ok('equal weights still order deterministically', tieKeys.join() === tieAgain.join(), tieKeys);
+check.ok('and the order is by key, not by insertion', tieKeys[0] === 'usage:cmd:settings', tieKeys);
 
 const help = root('?', { parsed: T.parseQuery('?') });
 check.ok('help links to the stats', help.some((r) => r.key === 'help:usage'));

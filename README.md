@@ -353,11 +353,14 @@ npm run pack:check  # 看发布会带哪些文件
 | `tests/context.test.cjs` | 消息上下文面板、窗口档位 |
 | `tests/extensions.test.cjs` | provider 注册、扩展面板、启停 |
 | `tests/settings.test.cjs` | 设置行、开关、快捷键录制 |
-| `tests/first-screen.test.cjs` | 首屏折叠、相对时间、使用统计、加载更多 |
+| `tests/first-screen.test.cjs` | 首屏折叠、相对时间、使用统计与排序稳定性、加载更多 |
+| `tests/appearance.test.cjs` | 分组配色、选中标记、模式色块、行渲染 |
+| `tests/jump.test.cjs` | 「跳到那条」的片段探测、滚动与高亮、定位失败 |
 | `tests/apply.test.cjs` | `window.__DSH_CMDK__` 对外的七个方法 |
 | `tests/host.test.mjs` | `/cmdk/*` 路由、会话索引、事件文本提取 |
 | `tests/preview.test.cjs` | `/cmdk/file` 请求、行号排版、二进制/超大/空文件、README 回退 |
 | `tests/duplicates.test.cjs` | 同一作用域里重复声明的 helper（后者静默覆盖前者） |
+| `tests/i18n.test.cjs` | 两张文案表键集对齐、同一表里重复键、`{n}` 占位符、`t.xxx` 是否都能解析 |
 
 界面改动再跑一遍真浏览器验收：
 
@@ -368,7 +371,7 @@ tests/ui/run.sh     # 起临时 dsh web，跑桌面查询、窄屏空态、预�
 流程与断言在 `tests/ui/*.template.json`，报告落在 `ui-check-report/`。
 
 改 `client.js` 时注意：它是 ES5 写法（`var` + `function`），没有构建步骤，直接进页面。
-`STRINGS.zh` 与 `STRINGS.en` 的键必须一一对应。细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+`STRINGS.zh` 与 `STRINGS.en` 的键必须一一对应——`tests/i18n.test.cjs` 会逐项比对，缺一个就红。细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 CI 在 Node 20 / 22 / 24 上跑同样的三步：语法检查、测试、打包清单。
 

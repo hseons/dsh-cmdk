@@ -244,11 +244,6 @@ window.__ModuleLoader__.load({
         ctxWindowSub: '前后各 {n} 条',
         ctxClipped: '已截断，打开会话看全文',
         ctxJump: '从这条打开会话',
-        jumpHere: 'Jump to message',
-        jumpHereHint: 'Open the session and scroll to this message',
-        jumpTrying: 'Looking for that message…',
-        jumpNoSnippet: 'This hit has no snippet to locate',
-        jumpMiss: 'That message is outside the loaded range — use Fork from here instead',
         jumpMiss: '这条消息不在已加载的范围里，改用「从这条 Fork」继续',
         jumpHere: '跳到那条',
         jumpHereHint: '打开会话并滚到这条消息',
@@ -492,6 +487,11 @@ window.__ModuleLoader__.load({
         ctxWindowSub: '{n} message(s) either side',
         ctxClipped: 'Clipped — open the session for the full text',
         ctxJump: 'Open the session at this message',
+        jumpHere: 'Jump to message',
+        jumpHereHint: 'Open the session and scroll to this message',
+        jumpTrying: 'Looking for that message…',
+        jumpNoSnippet: 'This hit has no snippet to locate',
+        jumpMiss: 'That message is outside the loaded range — use Fork from here instead',
         ctxEmpty: 'No displayable text in this message',
         roleUser: 'You',
         roleAssistant: 'Assistant',
@@ -1187,6 +1187,25 @@ window.__ModuleLoader__.load({
       var count = Math.max(1, Math.min(hit.count || 1, 40));
       var ageDays = Math.max(0, ((now || Date.now()) - (hit.at || 0)) / 86400000);
       return count * Math.pow(0.5, ageDays / 7);
+    }
+
+    /**
+     * Frecency comparator with a total order. Two rows bumped inside the same
+     * millisecond score identically, and `sort` would then keep insertion order
+     * — which comes from Object.keys and is not something the UI should show.
+     * Ties fall back to the newer stamp, the higher count, then the key, so the
+     * same stored table always lists the same way.
+     */
+    function byFrecency(a, b, now) {
+      var diff = frecency(b.hit, now) - frecency(a.hit, now);
+      if (diff) return diff;
+      var atA = (a.hit && a.hit.at) || 0;
+      var atB = (b.hit && b.hit.at) || 0;
+      if (atA !== atB) return atB - atA;
+      var countA = (a.hit && a.hit.count) || 0;
+      var countB = (b.hit && b.hit.count) || 0;
+      if (countA !== countB) return countB - countA;
+      return String(a.key).localeCompare(String(b.key));
     }
 
     /** Coarse relative stamp for session rows — "12 分钟前" beats a bare path. */
@@ -2423,7 +2442,7 @@ window.__ModuleLoader__.load({
       var rows = Object.keys(map)
         .map((key) => ({ key: key, hit: map[key] }))
         .filter((entry) => entry.hit && (entry.hit.at || entry.hit.count))
-        .sort((a, b) => frecency(b.hit, now) - frecency(a.hit, now))
+        .sort((a, b) => byFrecency(a, b, now))
         .slice(0, 12);
       if (!rows.length) return [item('usage:empty', 'system', t.usageEmpty, '', null)];
       return rows.map((entry) => {
@@ -2755,9 +2774,9 @@ window.__ModuleLoader__.load({
           else parked.push(entry);
         });
         var ranked = primary
-          .map((entry) => ({ entry: entry, hit: recentMap[entry.key] }))
+          .map((entry) => ({ key: entry.key, entry: entry, hit: recentMap[entry.key] }))
           .filter((row) => row.hit && (row.hit.at || row.hit.count))
-          .sort((a, b) => frecency(b.hit, now) - frecency(a.hit, now))
+          .sort((a, b) => byFrecency(a, b, now))
           .slice(0, 8)
           .map((row) => row.entry);
         var seen = new Set(ranked.map((entry) => entry.key));
