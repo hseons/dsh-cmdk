@@ -3,7 +3,7 @@
 ## Scope
 
 `dsh-cmdk` runs inside DeepSeek Harness: a host half (`index.js`) that registers
-six HTTP routes under `/cmdk/*`, and a client half (`client.js`) that renders the
+nine HTTP routes under `/cmdk/*`, and a client half (`client.js`) that renders the
 palette. Both run with the privileges of the profile that loads the plugin.
 
 Relevant surface:
@@ -14,6 +14,11 @@ Relevant surface:
 - **Files opened on behalf of the user.** `/cmdk/open-profile` shells out to the
   platform's file manager. It takes no path from the request body — the target is
   resolved by the host.
+- **File reads.** `GET /cmdk/file` hands back the first N lines of one file. Two
+  fences guard it: `..` / absolute paths / null bytes are rejected before touching
+  disk, then `realpath` must still sit inside the root, so a symlink out of the
+  root is a 400 as well. Reads are capped at 256 KB and 200 lines; NUL bytes and
+  invalid UTF-8 come back as `binary: true` with metadata only.
 - **Search input.** Query text is passed to the session index and to event
   filters as data; it is never concatenated into a shell command, a file path, or
   a regular expression assembled from user input.

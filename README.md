@@ -322,6 +322,7 @@ UTF-8 判为二进制，同样只报类型。预览行数在设置里改（10–
 | GET | `/cmdk/plugins` | 已安装插件（名称 / 版本 / 启用状态 / 目录） |
 | POST | `/cmdk/plugin` | `{ name, enabled }` 启用或禁用某个插件 |
 | GET | `/cmdk/files?root=&q=&limit=&depth=` | 文件索引（根目录一层 / 递归搜索，带 `rel`、`size`、`mtime`） |
+| GET | `/cmdk/file?root=&rel=&lines=` | 单个文件前 N 行（默认 40，上限 200），两层路径围栏 |
 | POST | `/cmdk/open-profile` | 在访达/资源管理器打开目录（可选 `{path}`、`{reveal:true}` 选中文件） |
 
 ## 安装
