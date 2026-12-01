@@ -382,10 +382,11 @@ CI 在 Node 20 / 22 / 24 上跑同样的三步：语法检查、测试、打包�
 package.json        # dsh.bundle.patch + dsh.client（platform web, immediately）
 cordis.patch.yml    # insert: dsh-cmdk
 CHANGELOG.md
-index.js            # Host：/cmdk/{info,sessions,message,files,workspaces,plugins,plugin,open-profile}
+index.js            # Host：/cmdk/{info,sessions,message,workspaces,files,file,open-profile,plugins,plugin}
 client.js           # Client：shell.overlay 面板 + sidebar.footer.action 按钮
 tests/              # 纯 Node 测试，无需浏览器与依赖
-docs/upgrade-plan.md # 0.4 → 1.0 的路线与验收标准
+docs/next-plan.md   # 当前排期（0.13.2 → 1.0）与每版验收标准
+docs/upgrade-plan.md # 0.4 时代的能力清单与战略稿（历史参考）
 locale/zh.json      # meta.title / meta.description
 locale/en.json
 icon.svg
