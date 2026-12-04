@@ -1,0 +1,109 @@
+{
+  "name": "cmdk 使用统计：名字与回填",
+  "baseUrl": "{{ORIGIN}}",
+  "waitUntil": "domcontentloaded",
+  "viewport": {
+    "width": 1280,
+    "height": 860
+  },
+  "permissions": [
+    {
+      "name": "notifications",
+      "setting": "denied"
+    }
+  ],
+  "initScripts": [
+    "localStorage.setItem('dsh-cmdk/recent', JSON.stringify({'cmd:settings':{count:5,at:Date.now(),title:'设置'},'theme:dark':{count:2,at:Date.now(),title:'外观：深色'},'session:legacy-none':{count:3,at:Date.now()}}))"
+  ],
+  "ignoreUrls": [
+    "favicon\\.ico",
+    "/analytics"
+  ],
+  "steps": [
+    {
+      "goto": "{{URL}}"
+    },
+    {
+      "wait": 2500
+    },
+    {
+      "click": "text=SKIP",
+      "optional": true
+    },
+    {
+      "wait": 1200
+    },
+    {
+      "press": "ControlOrMeta+K"
+    },
+    {
+      "waitFor": "input.dsh-cmdk-input"
+    },
+    {
+      "fill": [
+        "input.dsh-cmdk-input",
+        "?"
+      ]
+    },
+    {
+      "wait": 900
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "使用统计"
+      ]
+    },
+    {
+      "screenshot": "help-list"
+    },
+    {
+      "click": "text=查看使用统计"
+    },
+    {
+      "wait": 900
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "设置"
+      ]
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "5 次"
+      ]
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "外观：深色"
+      ]
+    },
+    {
+      "expectText": [
+        "#dsh-cmdk-list",
+        "旧记录"
+      ]
+    },
+    {
+      "screenshot": "usage-panel"
+    },
+    {
+      "press": "Enter"
+    },
+    {
+      "wait": 700
+    },
+    {
+      "evaluate": {
+        "name": "usage row refills the box",
+        "fn": "() => { const input = document.querySelector('input.dsh-cmdk-input'); return input ? input.value : null; }"
+      }
+    },
+    {
+      "screenshot": "usage-refilled"
+    }
+  ]
+}

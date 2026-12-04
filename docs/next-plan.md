@@ -45,6 +45,7 @@
 | `0.12.1` | 删重复函数声明、追问引用逐行 `>`、重复声明守卫测试 | commit `616d982` |
 | `0.13.0` | 文件预览 + 插件 README（`GET /cmdk/file`、统一查看面板、`Space` 入口、预览行数档位） | commit `f1fe216` |
 | `0.13.1` | 「最近使用」排序不再抖（`byFrecency` 全序比较器）、补英文界面缺的 5 个 `jump*` 键、新增 `tests/i18n.test.cjs` | commit `ac0492c` |
+| `0.13.2` | 第 2 节四处「写了一半」全部接完：统计页显示真名字且可回车回填、`USAGE_LIMIT` 双处共用、provider `preview` 真正投递、150 ms 超时等四条降级补断言；外加 CI actions v7、`cordis.patch.yml` 注释、`flow-usage` 第五条验收流程 | 见本文件 3.1 的交付记录 |
 
 `0.13.1` 的起因值得记一笔：0.13.0 推上去之后 CI 是**红的**（run `46418526760`，`FAIL usage is weighted, not alphabetical`），约每 20 次错 1 次。根因是 `bumpRecent` 连打三次落在同一毫秒，`at` 与 `count` 全相等 → `frecency` 相等 → 比较器返回 0 → `sort` 保留 `Object.keys` 的插入序。断言靠「碰巧的插入顺序」通过，所以测试和被测行为都很脆。
 
@@ -150,6 +151,22 @@ README `README.md:175` 写着「`search` 超过 **150 ms** 未返回就丢弃本
 - CHANGELOG「修复」段写清「用户可见变化」：统计页显示中文名、能按回填、provider 预览生效；
 - 发布四件套：`npm publish` → commit（`fix:` 前缀）→ push → tag `v0.13.2` → push tags → GitHub Release。
 
+**交付记录（2026-12-04）**
+
+五件全做完，实测口径：
+
+| 项 | 计划 | 实际 |
+| --- | --- | --- |
+| 断言总数 | 318 → 约 +10 | **345**（14 个文件；新增 `tests/provider-contract.test.cjs` 16 条，`first-screen` 30 → 41） |
+| 验收流程 | 四条 | **五条**（新增 `flow-usage`，五条全 PASS，报告 `ui-check-report/20261204-091840/`） |
+| 打包清单 | 20 个文件 | 20 个（`tests/ui/flow-usage.template.json` 与 `tests/provider-contract.test.cjs` 不进产物） |
+| 兼容面 | 旧 `recent` 不带 `title` 必须能读 | 已覆盖：渲染不炸、按 key 回退、副标题注明「旧记录」，并写进 `flow-usage` 的 `initScripts` |
+
+两处与计划的偏差，都写在这里免得下次重踩：
+
+1. **`providerItem` 没有做「provider 级 `preview` 兜底」**。写的时候顺手加过一版，随后整段撤掉——patch 版不夹带新 API，留给 0.15.0。降级路径只补 `runProviderSearch` 的超时参数化。
+2. **`tests/ui/run.sh` 从 `127.0.0.1` 换到 `localhost` + 固定端口**。这是验收环境的问题，不是插件的问题：dsh web 每次启动按「主机 + 端口」下发一个 `dsh-auth-*` cookie，浏览器 profile 跨运行保留；端口每次都变，cookie 只增不减，攒到 62 个 / **16678 字节**时 Cookie 头越过 Node 的 **16 KB** 请求头上限，五条 flow 在页面脚本执行前一起收到 **431**。换 cookie 域 + 固定端口（`CMDK_UI_PORT`，默认 39871）后同名覆盖，实测两次连跑都 PASS、`localhost` 域下 cookie 恒为 1–2 个。
+
 **风险**：`recent` 存储格式加了字段。旧数据必须能读——这是本版唯一的兼容面，测试里要显式喂一份 0.13.1 格式的 JSON。
 
 ### 3.2 `0.14.0` — 记忆层：搜索历史 + 收藏（约 1 天）
@@ -211,7 +228,7 @@ README `README.md:175` 写着「`search` 超过 **150 ms** 未返回就丢弃本
 
 1. `npm run verify`：`node --check` 两个入口 + 全量测试（当前 **318** 条，只增不减）；
 2. 新行为覆盖成功 / 失败 / 边界（并发、空值、超长、重复、路径穿越、存储损坏）；
-3. 界面改动跑 `ui-check`：主路径、旧入口、390 窄屏、失败空态四条 flow，`report.md` 必须 PASS，报告留在 `ui-check-report/<时间戳>/`；
+3. 界面改动跑 `ui-check`：主路径、旧入口、390 窄屏、失败空态四条 flow（0.13.2 起另有 `flow-usage`，共五条），`report.md` 必须 PASS，报告留在 `ui-check-report/<时间戳>/`；
 4. `npm pack --dry-run` 清单正确（20 个文件；新增文件要么进 `files`，要么明确不进）；跑完记得 `rm -f dsh-cmdk-*.tgz`——它会真的落盘；
 5. CHANGELOG 写清新增 / 改进 / 修复 / 测试；README 同步用户可见变化；`STRINGS.zh` 与 `STRINGS.en` 键数必须相等（`tests/i18n.test.cjs` 会逐项比对）；
 6. 发布：`npm publish` → `git commit` → `git push` → `git tag vX.Y.Z` → `git push --tags` → GitHub Release；

@@ -39,7 +39,7 @@
 5. 更多命令 —— 设置、主题、语言、插件命令全收在这一行里
 
 只要开始打字，就回到全量搜索：这些被折叠的项照样参与匹配。
-`?` 里的「使用统计」会按真实使用次数排出你最常用的 12 项（只读本机，不上传）。
+`?` 里的「使用统计」会按真实使用次数排出你最常用的 12 项（只读本机，不上传）。每行显示的是你在面板里看到的那个名字，不是内部键；`↵` 把名字填回搜索框，不会直接执行——这一页是「那东西去哪了」的清单，点错一次开设置或归档会话的代价比多按一次键大。
 
 **外观**
 
@@ -155,6 +155,7 @@ window.__DSH_CMDK__?.registerProvider({
       score: 0.9,                               // 可选，缺省用面板统一模糊分
       run: (ctx) => ({ status: '已切换' }),
       actions: () => [{ id: 'more', title: '更多', run: () => undefined }],
+      preview: (ctx) => ({ push: { title: '分支详情', items: () => [] } }),
     },
   ],
   dispose: () => { /* 清理 */ },
@@ -172,8 +173,11 @@ window.__DSH_CMDK__?.unregisterProvider('git-tools');
 | `{ query: '…' }` | 改写搜索框内容（例如跳到某个模式） |
 | 空 / `undefined` | 关闭面板 |
 
-约束：`search` 超过 **150 ms** 未返回就丢弃本次结果，抛错只影响该 provider，
-面板其余结果照常显示。同名 `id` 后注册者覆盖前者。
+`preview` 与 `run` 同签名：结果行按 `空格` 时调用，返回值走上面那张表。静态命令和
+搜索命中都能带 `preview`；没写这一项的行按空格不会有任何反应。
+
+约束：`search` 超过 **150 ms** 未返回就丢弃本次结果，抛错、Promise 拒绝、返回的不是
+数组，都只影响该 provider 自己，面板其余结果照常显示。同名 `id` 后注册者覆盖前者。
 
 ### v1 单条命令（保持兼容）
 
@@ -362,14 +366,21 @@ npm run pack:check  # 看发布会带哪些文件
 | `tests/preview.test.cjs` | `/cmdk/file` 请求、行号排版、二进制/超大/空文件、README 回退 |
 | `tests/duplicates.test.cjs` | 同一作用域里重复声明的 helper（后者静默覆盖前者） |
 | `tests/i18n.test.cjs` | 两张文案表键集对齐、同一表里重复键、`{n}` 占位符、`t.xxx` 是否都能解析 |
+| `tests/provider-contract.test.cjs` | provider 的 `preview` 是否真的交到渲染层、搜索超时/抛错/拒绝/非数组四条降级、结果条数封顶 |
 
 界面改动再跑一遍真浏览器验收：
 
 ```bash
-tests/ui/run.sh     # 起临时 dsh web，跑桌面查询、窄屏空态、预览（桌面 + 窄屏）四条流程
+tests/ui/run.sh     # 起临时 dsh web，跑桌面查询、窄屏空态、预览（桌面 + 窄屏）、使用统计五条流程
 ```
 
 流程与断言在 `tests/ui/*.template.json`，报告落在 `ui-check-report/`。
+
+验收服务起在固定端口（`CMDK_UI_PORT`，默认 39871，被占用才退到随机），用的是
+`http://localhost` 而不是 `http://127.0.0.1`：dsh web 每次启动都会按「主机 + 端口」下发一个
+`dsh-auth-*` cookie，浏览器 profile 会跨运行保留。端口每次都变的话 cookie 只增不减，
+攒够六十多个之后 Cookie 头越过 Node 的 16 KB 请求头上限，浏览器会在页面脚本之前收到
+431，五条流程会一起变红——2026-12-04 那次就是这么红的。
 
 改 `client.js` 时注意：它是 ES5 写法（`var` + `function`），没有构建步骤，直接进页面。
 `STRINGS.zh` 与 `STRINGS.en` 的键必须一一对应——`tests/i18n.test.cjs` 会逐项比对，缺一个就红。细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。

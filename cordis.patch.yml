@@ -1,5 +1,6 @@
-# dsh-cmdk: hosts the ⌘K palette (client) and two small host routes
-# (profile directory lookup + native folder open).
+# dsh-cmdk: hosts the ⌘K palette (client) and the nine host routes it talks to
+# (/cmdk/info, /sessions, /message, /workspaces, /files, /file,
+# /open-profile, /plugins, /plugin — see the route table in README).
 - insert:
     - id: dsh-cmdk
       name: dsh-cmdk

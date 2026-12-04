@@ -271,6 +271,7 @@ window.__ModuleLoader__.load({
         usageOpen: '查看使用统计',
         usageCount: '{n} 次',
         usageEmpty: '还没有使用记录',
+        usageStale: '旧记录，没有存下名字；下次用它就会补上',
         extTitle: '扩展',
         extSub: '管理已注册的 provider',
         extEmpty: '还没有第三方 provider',
@@ -514,6 +515,7 @@ window.__ModuleLoader__.load({
         usageOpen: 'Show usage stats',
         usageCount: '{n}×',
         usageEmpty: 'Nothing recorded yet',
+        usageStale: 'Old record with no stored name; using it once fills it in',
         extTitle: 'Extensions',
         extSub: 'Manage registered providers',
         extEmpty: 'No third-party providers yet',
@@ -860,8 +862,9 @@ window.__ModuleLoader__.load({
       };
     }
 
-    function runProviderSearch(text, signal, limit, onlyId) {
+    function runProviderSearch(text, signal, limit, onlyId, timeout) {
       var budget = typeof limit === 'number' && limit > 0 ? limit : 8;
+      var wait = typeof timeout === 'number' && timeout > 0 ? timeout : PROVIDER_TIMEOUT;
       var active = providers.filter((row) => row.search && (!onlyId || row.id === onlyId));
       if (!active.length) return Promise.resolve([]);
       return Promise.all(
@@ -873,7 +876,7 @@ window.__ModuleLoader__.load({
                 if (settled) return;
                 settled = true;
                 resolve([]);
-              }, PROVIDER_TIMEOUT);
+              }, wait);
               var finish = (value) => {
                 if (settled) return;
                 settled = true;
@@ -1089,13 +1092,20 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function bumpRecent(key) {
+    /**
+     * Records one use. `title` is the label the row actually showed: the stats
+     * panel has no catalogue of its own, and the internal key ("cmd:settings")
+     * is not something a person can read. Records written before 0.13.2 carry
+     * no title; every reader must cope with that.
+     */
+    function bumpRecent(key, title) {
       if (!key) return;
       try {
         var map = readRecent();
         var entry = map[key] || { count: 0, at: 0 };
         entry.count = Math.min((entry.count || 0) + 1, 40);
         entry.at = Date.now();
+        if (typeof title === 'string' && title) entry.title = title;
         map[key] = entry;
         var keys = Object.keys(map);
         if (keys.length > 60) {
@@ -1337,6 +1347,10 @@ window.__ModuleLoader__.load({
     // An empty query is for browsing recent work, so the first screen carries
     // enough sessions to scan without typing; typing still searches everything.
     var EMPTY_SESSION_LIMIT = 12;
+    // How many rows the usage panel lists. buildHelp quotes it back to the user,
+    // so the two must read the same constant — a literal in both places drifted
+    // the moment either cap moved.
+    var USAGE_LIMIT = 12;
 
     function roleLabel(lang, type) {
       var t = copy(lang);
@@ -2183,25 +2197,30 @@ window.__ModuleLoader__.load({
       var entry = item(key, 'ext', row.title, row.subtitle || row.badge || '', () => callRun(row, ctx), actions);
       if (row.icon) entry.icon = row.icon;
       if (typeof row.score === 'number') entry.score = row.score;
+      // A provider row may render its own panel; `Space` calls it, and
+      // runPreview() already guards throws and promises. Dropping this field
+      // here is what made `preview` a promise the palette never kept.
+      if (typeof row.preview === 'function') entry.preview = () => row.preview(ctx);
       entry.force = true;
       return entry;
     }
 
-    function buildHelp(ctx, lang, providerRows, version) {
+    function buildHelp(ctx, lang, providerRows, version, usageLabels) {
       var t = copy(lang);
+      var labels = usageLabels && typeof usageLabels === 'object' ? usageLabels : {};
       var rows = [
         item('help:keys', 'system', t.helpKeys, t.helpKeysSub, () => undefined),
         item('help:modes', 'system', t.helpModes, t.helpModesSub, () => undefined),
       ];
       rows.push(
-        item('help:usage', 'system', t.usageOpen, t.usageSub.replace('{n}', '12'), () => ({
+        item('help:usage', 'system', t.usageOpen, t.usageSub.replace('{n}', String(USAGE_LIMIT)), () => ({
           push: {
             title: t.usageTitle,
             items: function () {
-              return buildUsage(lang);
+              return buildUsage(lang, labels);
             },
           },
-        })),
+        }), null, { derived: true }),
       );
       if (!providerRows.length) {
         rows.push(item('help:no-provider', 'system', t.helpNoProviders, '', () => undefined));
@@ -2434,22 +2453,72 @@ window.__ModuleLoader__.load({
     var PRIMARY_GROUPS = { recent: true, session: true, workspace: true };
     var PRIMARY_KEYS = { 'cmd:new': true, 'cmd:sessions': true };
 
-    /** Usage stats read straight out of the frecency table — no telemetry. */
-    function buildUsage(lang) {
+    /**
+     * key → the label its row actually shows. Only used to name records written
+     * before 0.13.2, which stored a bare key; a live catalogue beats a guess,
+     * and the stored title (written on every use since) beats both.
+     */
+    function usageTitles(ctx, lang, catalogRows, workspaceRows, pluginRows, providerRows) {
+      var t = STRINGS[lang] || STRINGS.zh;
+      var map = {};
+      var put = (key, title) => {
+        if (key && typeof title === 'string' && title) map[key] = title;
+      };
+      buildActions(ctx, lang, () => {}).forEach((row) => put(row.key, row.title));
+      buildThemes(ctx, lang).forEach((row) => put(row.key, row.title));
+      buildLanguages(ctx, lang).forEach((row) => put(row.key, row.title));
+      (Array.isArray(catalogRows) ? catalogRows : []).forEach((row) => {
+        if (row && row.sessionId) put('session:' + row.sessionId, row.title || t.untitled);
+      });
+      (Array.isArray(workspaceRows) ? workspaceRows : []).forEach((row) => {
+        if (row && row.workspaceId) put('workspace:' + row.workspaceId, row.title || row.path || row.workspaceId);
+      });
+      (Array.isArray(pluginRows) ? pluginRows : []).forEach((row) => {
+        if (row && row.name) put('plugin:' + row.name, row.name);
+      });
+      (Array.isArray(providerRows) ? providerRows : []).forEach((provider) => {
+        if (!provider || !provider.id) return;
+        (Array.isArray(provider.commands) ? provider.commands : []).forEach((command) => {
+          if (command && command.id) put(provider.id + ':' + command.id, providerTitle({ title: command.title }, lang));
+        });
+      });
+      return map;
+    }
+
+    /**
+     * Usage stats read straight out of the frecency table — no telemetry.
+     *
+     * Rows are actionable: `↵` puts the label back in the search box rather than
+     * replaying the command, because the panel is a "where did that go" list and
+     * a mis-hit that opens settings or archives a session costs more than a
+     * second keystroke.
+     */
+    function buildUsage(lang, titles) {
       var t = STRINGS[lang] || STRINGS.zh;
       var map = readRecent();
       var now = Date.now();
+      var labels = titles && typeof titles === 'object' ? titles : {};
       var rows = Object.keys(map)
         .map((key) => ({ key: key, hit: map[key] }))
         .filter((entry) => entry.hit && (entry.hit.at || entry.hit.count))
         .sort((a, b) => byFrecency(a, b, now))
-        .slice(0, 12);
+        .slice(0, USAGE_LIMIT);
       if (!rows.length) return [item('usage:empty', 'system', t.usageEmpty, '', null)];
       return rows.map((entry) => {
         var count = entry.hit.count || 0;
+        var stored = entry.hit.title;
+        var label = (typeof stored === 'string' && stored) || labels[entry.key] || '';
+        var title = label || entry.key;
+        var parts = [t.usageCount.replace('{n}', String(count))];
         var when = relativeTime(lang, entry.hit.at);
-        var sub = t.usageCount.replace('{n}', String(count)) + (when ? ' · ' + when : '');
-        return item('usage:' + entry.key, 'system', entry.key, sub, null, null, { badge: String(count) });
+        if (when) parts.push(when);
+        if (!label) parts.push(t.usageStale);
+        // `derived` keeps this row out of the frecency table it is reading:
+        // activating it is a search, not a use of "usage:cmd:settings".
+        return item('usage:' + entry.key, 'system', title, parts.join(' · '), () => ({ query: title }), null, {
+          badge: String(count),
+          derived: true,
+        });
       });
     }
 
@@ -2666,7 +2735,10 @@ window.__ModuleLoader__.load({
         : { provider: null, text: needle };
       if (only.provider) needle = only.text;
 
-      if (mode === 'help') return buildHelp(ctx, lang, providerRows, version);
+      if (mode === 'help') {
+        var usageLabels = usageTitles(ctx, lang, catalog, workspaces, plugins, providerRows);
+        return buildHelp(ctx, lang, providerRows, version, usageLabels);
+      }
 
       if (mode === 'calc') {
         if (config.calc === false) return [item('calc:off', 'system', t.configCalc, t.configOff, () => undefined)];
@@ -3681,8 +3753,8 @@ window.__ModuleLoader__.load({
         syncScrollFade();
       }, [open, items.length, query, stack.length, input, catalogState.loading]);
 
-      function remember(key) {
-        var next = bumpRecent(key);
+      function remember(key, title) {
+        var next = bumpRecent(key, title);
         if (next) setRecent(next);
       }
 
@@ -3779,7 +3851,9 @@ window.__ModuleLoader__.load({
         if (typeof entry.toggle !== 'function' && typeof entry.run !== 'function') return;
         // File rows keep their own recency list (dsh-cmdk/files); feeding every
         // path into the shared frecency table would drown the real commands.
-        if (entry.group !== 'file') remember(entry.key);
+        // Derived rows (the usage panel) are a read of that table, so recording
+        // them would grow a second-order copy of itself on every visit.
+        if (entry.group !== 'file' && entry.derived !== true) remember(entry.key, entry.title);
         var result;
         try {
           result = typeof entry.toggle === 'function' ? entry.toggle() : entry.run();

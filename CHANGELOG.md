@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.13.2 — 2026-12-04
+
+`docs/next-plan.md` 里点名的四处「写了一半」：代码都在，功能没接到手上。
+这一版把它们接完，不夹带新功能。
+
+### 修复
+
+- **使用统计页显示内部键名**：`buildUsage()` 把 `cmd:settings` / `session:xxxx` 原样
+  当标题印出来，人也读不懂，`↵` 也没反应。现在 `bumpRecent()` 会连同标题一起存；
+  老记录（0.13.1 之前写的）没有标题，就按 key 去实时目录里查（会话标题、工作区路径、
+  插件名、provider 命令名、内置命令与主题的当前语言文案），都查不到才退回原字符串，
+  并在副标题里注明「旧记录，没有存下名字；下次用它就会补上」。行现在可回车：
+  它把名字填回搜索框，**不直接执行**——这一页是「那东西去哪了」的清单，
+  误触开设置或归档会话的代价比多按一次键大。这类派生行打上 `derived` 标记，
+  不会被记进它自己正在读的那张表。
+- **帮助页的「最常用的 12 项」是手写常量**：`buildUsage` slice 一个 12、`help:usage`
+  又写一个 `'12'`，两处巧合对上。现在共用 `USAGE_LIMIT`，改一个另一个跟着动。
+- **provider 的 `preview` 被静默丢弃**：`normalizeProviderRow` 保留了这个字段，
+  `providerItem` 从不投递，于是文档承诺的「按空格预览」对第三方行永远没反应。
+  现在两个入口（静态命令、搜索结果）都接上，签名与 `run` 一致，回调收 `ctx`。
+
+### 测试
+
+- 新增 `tests/provider-contract.test.cjs`（16 条）：`preview` 从正规化到渲染层的完整
+  投递（含「没声明的行不能凭空长出 preview」）、`search` 的四条降级路径——超时、同步
+  抛错、Promise 拒绝、返回非数组——都只丢自己那份，合并后的 Promise 永不 reject；
+  abort、结果条数封顶。
+- `tests/first-screen.test.cjs` 30 → 41 条：统计行可点且只填回不执行、`bumpRecent` 带标题、
+  老格式记录（无 `title`）经目录解析、查不到的 key 才显示键名并标注、`USAGE_LIMIT`
+  与帮助页文案同步且面板真的列出上限条数、统计行标记 `derived`。
+- 新增 `tests/ui/flow-usage.template.json`：用 `initScripts` 预置一份本地 `recent`
+  （含一条 0.13.1 格式、没有 `title` 的老记录），打开 `?` → 使用统计，断言行标题是
+  「设置」「外观：深色」而不是 `cmd:settings`，老记录带「旧记录」说明，`↵` 之后输入框
+  变成「外观：深色」。流程从四条变五条。
+- 全量 `npm test` → **14 个文件 345 条断言全 PASS**。
+
+### 维护
+
+- CI 的 `actions/checkout` / `actions/setup-node` 从 v4 升到 v7（上游已到 7.x），
+  Node 矩阵加 `26`；以后 CI 里不会再出现 Node 20 弃用 annotation 淹掉真问题。
+- `cordis.patch.yml` 头注释还写着「two small host routes」，实际九条，已订正。
+- README：使用统计的行为、provider `preview` 与 `search` 的三条降级承诺、测试表新增一行。
+- `tests/ui/run.sh` 改用 `http://localhost` + 固定端口（`CMDK_UI_PORT`，默认 39871）。
+  原因不是本轮功能，而是当天踩到的坑：dsh web 每次启动都按「主机 + 端口」下发一个
+  `dsh-auth-*` cookie，浏览器 profile 跨运行保留它们；端口每次都变，cookie 就只增不减，
+  攒到 62 个 / 16678 字节时 Cookie 头越过 Node 的 16 KB 请求头上限，五条 flow 在页面
+  脚本之前齐刷刷收到 431。换 cookie 域 + 固定端口之后，同一域下的 cookie 每次覆盖。
+
 ## 0.13.1 — 2026-12-01
 
 0.13.0 推到 main 上的那次 CI 是红的：`FAIL usage is weighted, not alphabetical`
